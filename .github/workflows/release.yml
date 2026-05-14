@@ -1,0 +1,63 @@
+name: Release Plugin
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read plugin version
+        id: ver
+        run: |
+          VERSION=$(grep "^\s*\*\s*Version:" stop-bang-questionnaire.php | sed 's/.*Version:[[:space:]]*//' | tr -d '[:space:]')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Detected version: $VERSION"
+
+      - name: Check if release already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "v${{ steps.ver.outputs.version }}" --repo ${{ github.repository }} > /dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "Release v${{ steps.ver.outputs.version }} already exists — skipping."
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "New version — creating release v${{ steps.ver.outputs.version }}"
+          fi
+
+      - name: Build plugin zip
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          mkdir -p /tmp/build/stop-bang-questionnaire
+          rsync -av \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='dist' \
+            . /tmp/build/stop-bang-questionnaire/
+          cd /tmp/build
+          zip -r stop-bang-questionnaire.zip stop-bang-questionnaire/
+          mv stop-bang-questionnaire.zip $GITHUB_WORKSPACE/
+
+      - name: Create GitHub Release
+        if: steps.check.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: v${{ steps.ver.outputs.version }}
+          body: |
+            STOP-Bang Sleep Apnea Screener v${{ steps.ver.outputs.version }}
+
+            Install or update by uploading `stop-bang-questionnaire.zip` to WordPress.
+            WordPress sites with this plugin installed will auto-update within 12 hours.
+          files: stop-bang-questionnaire.zip
+          token: ${{ secrets.GITHUB_TOKEN }}
